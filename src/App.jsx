@@ -106,7 +106,7 @@ function contactLinks(contact, text) {
     return { email: `mailto:${contact}?subject=${encodeURIComponent('🎁 Tu Amigo Secreto')}&body=${encodeURIComponent(text)}` }
   }
   const digits = contact.replace(/[^\d]/g, '')
-  if (digits.length >= 8) return { whatsapp: `https://wa.me/${digits}?text=${encodeURIComponent(text)}` }
+  if (digits.length >= 8) return { whatsapp: `https://api.whatsapp.com/send?phone=${digits}&text=${encodeURIComponent(text)}` }
   return {}
 }
 
@@ -462,7 +462,7 @@ function Admin({ token }) {
         <p className="muted small">Compártelo en el grupo de WhatsApp. Cada uno entra y toca su nombre.</p>
         <div className="copy-line"><code>{groupUrl}</code></div>
         <div className="p-actions no-pad">
-          <a className="btn wa" href={`https://wa.me/?text=${encodeURIComponent(inviteText(null))}`} target="_blank" rel="noreferrer">Compartir por WhatsApp</a>
+          <a className="btn wa" href={`https://api.whatsapp.com/send?text=${encodeURIComponent(inviteText(null))}`} target="_blank" rel="noreferrer">Compartir por WhatsApp</a>
           <button className="btn ghost" onClick={async () => showToast((await copy(inviteText(null))) ? 'Invitación copiada' : 'No se pudo copiar')}>Copiar</button>
         </div>
         {g.whatsapp_url
