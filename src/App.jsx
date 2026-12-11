@@ -257,6 +257,7 @@ function CreateGroup() {
   const [reveal, setReveal] = useState(defaultReveal())
   const [note, setNote] = useState('')
   const [waUrl, setWaUrl] = useState('')
+  const [rules, setRules] = useState([])
   const [people, setPeople] = useState([{ name: '', contact: '' }, { name: '', contact: '' }, { name: '', contact: '' }])
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
@@ -273,11 +274,20 @@ function CreateGroup() {
     if (new Set(names).size !== names.length) return setErr('Hay nombres repetidos. Agrega un apellido o inicial para distinguirlos.')
     if (budgetMin !== '' && budget !== '' && Number(budgetMin) > Number(budget)) return setErr('El monto mínimo no puede ser mayor que el máximo.')
     if (waUrl && !WA_RE.test(waUrl)) return setErr('El link de WhatsApp debe empezar con https://chat.whatsapp.com/')
+    const exclusions = []
+    for (const r of rules) {
+      if (!r.a && !r.b) continue
+      const a = valid.findIndex((p) => p.name.trim() === r.a)
+      const b = valid.findIndex((p) => p.name.trim() === r.b)
+      if (a < 0 || b < 0) return setErr('Completa las reglas eligiendo dos participantes.')
+      if (a === b) return setErr('Una regla debe tener dos personas distintas.')
+      exclusions.push({ a, b })
+    }
     setBusy(true)
     try {
       const r = await rpc('create_group', {
         p_name: name, p_budget_min: numOrNull(budgetMin), p_budget: numOrNull(budget), p_currency: currency,
-        p_reveal_at: new Date(reveal).toISOString(), p_event_note: note, p_whatsapp_url: waUrl, p_participants: valid,
+        p_reveal_at: new Date(reveal).toISOString(), p_event_note: note, p_whatsapp_url: waUrl, p_participants: valid, p_exclusions: exclusions,
       })
       store.remember({ type: 'admin', token: r.admin_token, group: name.trim() })
       go(`#/admin/${r.admin_token}?nuevo`)
@@ -329,6 +339,32 @@ function CreateGroup() {
             ))}
           </div>
           <button type="button" className="btn ghost full" onClick={() => setPeople((ps) => [...ps, { name: '', contact: '' }])}>+ Agregar participante</button>
+        </section>
+
+        <section className="card">
+          <div className="card-head">
+            <h3>Reglas del sorteo <em className="small">(opcional)</em></h3>
+          </div>
+          <p className="muted small">Personas que no se pueden tocar entre sí (ej: parejas o hermanos). Ninguno le regala al otro.</p>
+          {rules.map((r, i) => {
+            const names = valid.map((p) => p.name.trim())
+            const setR = (k, v) => setRules((rs) => rs.map((x, j) => (j === i ? { ...x, [k]: v } : x)))
+            return (
+              <div key={i} className="rule-row">
+                <select value={r.a} onChange={(e) => setR('a', e.target.value)}>
+                  <option value="">Elegir…</option>
+                  {names.map((n) => <option key={n}>{n}</option>)}
+                </select>
+                <span className="rule-x">🚫</span>
+                <select value={r.b} onChange={(e) => setR('b', e.target.value)}>
+                  <option value="">Elegir…</option>
+                  {names.filter((n) => n !== r.a).map((n) => <option key={n}>{n}</option>)}
+                </select>
+                <button type="button" className="icon-btn" onClick={() => setRules((rs) => rs.filter((_, j) => j !== i))} aria-label="Quitar regla">✕</button>
+              </div>
+            )
+          })}
+          <button type="button" className="btn ghost full" disabled={valid.length < 2} onClick={() => setRules((rs) => [...rs, { a: '', b: '' }])}>+ Agregar regla</button>
         </section>
 
         <ErrorBox text={err} />
@@ -410,6 +446,12 @@ function Admin({ token }) {
             <div><span>✅</span><b>{claimed}/{data.participants.length}</b><small>ya entraron</small></div>
           </div>
           {g.event_note && <p className="note">📍 {g.event_note}</p>}
+          {data.rules?.length > 0 && (
+            <div className="rules-list">
+              <small className="muted">Reglas del sorteo</small>
+              {data.rules.map((r) => <span key={r.a + r.b} className="chip static">{r.a} 🚫 {r.b}</span>)}
+            </div>
+          )}
           <p className="muted small">Revelación: {fmtDate(g.reveal_at)}</p>
           <Countdown target={g.reveal_at} compact />
         </section>
@@ -832,7 +874,7 @@ function Chats({ me, msgs, token, pin, reloadMsgs, unread }) {
       <div className="chat">
         {list.length === 0 && (
           <div className="empty small">{thread === 'receiver'
-            ? '💌 Pregúntale qué le gusta, sin revelar quién eres.'
+            ? '💌 Opcional: si quieres, pregúntale qué le gusta sin revelar quién eres.'
             : '📭 Aún no hay mensajes de tu amigo secreto.'}</div>
         )}
         {list.map((m, i) => (
