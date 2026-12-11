@@ -249,3 +249,5 @@ em { font-style: normal; color: var(--muted); font-weight: 400; }
 .rule-x { font-size: 1rem; }
 .rules-list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
 .rules-list small { width: 100%; }
+.name-btn.locked { opacity: .5; }
+.name-btn .row-main small { position: static; color: var(--muted); font-weight: 500; font-size: .72rem; }

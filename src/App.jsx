@@ -414,6 +414,11 @@ function Admin({ token }) {
   const claimed = data.participants.filter((p) => p.claimed).length
 
   const groupUrl = `${baseUrl()}#/g/${g.code}`
+  async function release(p) {
+    if (!confirm(`¿Liberar el nombre de ${p.name}?\n\nÚsalo solo si ${p.name} cambió de celular o alguien tocó su nombre por error. Su nombre volverá a quedar disponible en la lista.`)) return
+    await rpc('admin_release', { p_admin: adminToken, p_participant: p.id })
+    showToast(`${p.name} liberado`); load()
+  }
   const inviteText = (p) =>
     `🎁 ${p ? `¡Hola ${p.name}! Estás` : '¡Ya está el sorteo! Estamos'} en el Amigo Secreto "${g.name}".\n\n` +
     `💰 Monto del regalo: ${budgetText(g)}\n` +
@@ -489,10 +494,11 @@ function Admin({ token }) {
                   </div>
                   <span className={`status ${p.claimed ? 'ok' : ''}`}>{p.claimed ? `✓ Entró${p.wishes ? ` · ${p.wishes} 🎁` : ''}` : 'Pendiente'}</span>
                 </div>
-                {(links.whatsapp || links.email) && (
+                {(links.whatsapp || links.email || p.claimed) && (
                   <div className="p-actions">
                     {links.whatsapp && <a className="btn small wa" href={links.whatsapp} target="_blank" rel="noreferrer">Enviar por WhatsApp</a>}
                     {links.email && <a className="btn small mail" href={links.email}>Enviar por correo</a>}
+                    {p.claimed && <button className="btn small ghost" onClick={() => release(p)}>🔓 Liberar nombre</button>}
                   </div>
                 )}
               </div>
@@ -547,12 +553,30 @@ function GroupPick({ code }) {
   const [data, setData] = useState(null)
   const [err, setErr] = useState('')
   const [pick, setPick] = useState(null)
+  const [toast, showToast] = useToast()
 
   useEffect(() => {
-    rpc('get_group_public', { p_code: code }).then((r) => {
-      if (r.error) setErr('Este grupo no existe. Revisa que el link esté completo.')
-      else setData(r)
-    }).catch((e) => setErr(e.message))
+    let alive = true
+    ;(async () => {
+      // If this device already opened a name in this group, go straight to it
+      const mine = store.groups().filter((x) => x.type === 'p')
+      const known = mine.find((x) => x.code === code)
+      if (known) { go(`#/p/${known.token}`); return }
+      for (const x of mine.filter((m) => !m.code)) {
+        try {
+          const r = await rpc('me', { p_token: x.token, p_pin: '' })
+          if (r.group?.code) store.remember({ ...x, code: r.group.code })
+          if (r.group?.code === code) { go(`#/p/${x.token}`); return }
+        } catch { /* ignore */ }
+      }
+      try {
+        const r = await rpc('get_group_public', { p_code: code })
+        if (!alive) return
+        if (r.error) setErr('Este grupo no existe. Revisa que el link esté completo.')
+        else setData(r)
+      } catch (e) { if (alive) setErr(e.message) }
+    })()
+    return () => { alive = false }
   }, [code])
 
   if (err) return <div className="page"><TopBar title="Amigo Secreto" /><ErrorBox text={err} /></div>
@@ -575,14 +599,18 @@ function GroupPick({ code }) {
         <p className="muted small">Toca tu nombre para descubrir a quién le regalas. 🤫 Solo el tuyo, ¡no arruines la sorpresa!</p>
         <div className="name-grid">
           {data.participants.map((p) => (
-            <button key={p.token} className="name-btn" onClick={() => setPick(p)}>
+            <button key={p.name} className={`name-btn ${p.claimed ? 'locked' : ''}`}
+              onClick={() => (p.claimed
+                ? showToast(`${p.name} ya entró 🔒`)
+                : setPick(p))}>
               <span className="avatar">{p.emoji}</span>
-              <b>{p.name}</b>
-              {p.claimed && <small>✓</small>}
+              <span className="row-main"><b>{p.name}</b>{p.claimed && <small>Ya entró 🔒</small>}</span>
             </button>
           ))}
         </div>
+        <p className="hint center">¿Tu nombre tiene 🔒 y no has entrado, o cambiaste de celular? Pídele al organizador que libere tu nombre.</p>
       </section>
+      <Toast msg={toast} />
       {pick && (
         <div className="sheet-bg" onClick={() => setPick(null)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
@@ -608,7 +636,7 @@ function Participant({ token }) {
       const r = await rpc('me', { p_token: token, p_pin: '' })
       if (r.error) { setErr('No encontramos a este participante. Revisa el link del grupo.'); return }
       setMe(r)
-      store.remember({ type: 'p', token, group: r.group.name, name: r.me.name, emoji: r.me.emoji })
+      store.remember({ type: 'p', token, code: r.group.code, group: r.group.name, name: r.me.name, emoji: r.me.emoji })
     } catch (e) { setErr(e.message) }
   }, [token])
 
