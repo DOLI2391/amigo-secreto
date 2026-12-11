@@ -1,0 +1,14 @@
+{
+  "name": "Amigo Secreto",
+  "short_name": "Amigo Secreto",
+  "description": "Sortea tu amigo secreto, comparte tu lista de deseos y escríbele en anónimo.",
+  "display": "standalone",
+  "background_color": "#0b1220",
+  "theme_color": "#14281f",
+  "lang": "es",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
