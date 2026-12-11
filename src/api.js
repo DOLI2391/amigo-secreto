@@ -1,0 +1,52 @@
+// Supabase project "amigo-secreto". The publishable key is public by design:
+// tables are locked with RLS and every action goes through server functions
+// that check the personal link + PIN.
+const SUPABASE_URL = 'https://jzuaeqmklirbatappwyg.supabase.co'
+const SUPABASE_KEY = 'sb_publishable_0oIj4cjvBpxy9UYTjugbJw_K9Tb_ga9'
+
+export async function rpc(fn, args = {}) {
+  let res
+  try {
+    res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+      method: 'POST',
+      headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify(args),
+    })
+  } catch {
+    throw new Error('Sin conexión. Revisa tu internet e intenta de nuevo.')
+  }
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(data?.message || 'Algo salió mal. Intenta de nuevo.')
+  return data
+}
+
+// ---- local storage helpers ----
+const KEY = 'amigo-secreto:v1'
+function load() {
+  try { return JSON.parse(localStorage.getItem(KEY)) || { groups: [], pins: {} } } catch { return { groups: [], pins: {} } }
+}
+function save(s) { localStorage.setItem(KEY, JSON.stringify(s)) }
+
+export const store = {
+  groups: () => load().groups,
+  remember(entry) {
+    const s = load()
+    s.groups = [entry, ...s.groups.filter((g) => !(g.type === entry.type && g.token === entry.token))].slice(0, 20)
+    save(s)
+  },
+  forget(type, token) {
+    const s = load()
+    s.groups = s.groups.filter((g) => !(g.type === type && g.token === token))
+    delete s.pins[token]
+    save(s)
+  },
+  pin: (token) => load().pins[token],
+  setPin(token, pin) { const s = load(); s.pins[token] = pin; save(s) },
+  clearPin(token) { const s = load(); delete s.pins[token]; save(s) },
+  seen: (k) => Number(localStorage.getItem(`${KEY}:seen:${k}`) || 0),
+  setSeen: (k, n) => localStorage.setItem(`${KEY}:seen:${k}`, String(n)),
+}
+
+export function baseUrl() {
+  return window.location.href.split('#')[0]
+}
