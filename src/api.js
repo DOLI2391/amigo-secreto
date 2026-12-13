@@ -48,11 +48,15 @@ export async function enablePush(token, pin = '') {
   if (perm !== 'granted') throw new Error(perm === 'denied'
     ? 'Los avisos están bloqueados. Actívalos en los ajustes del navegador para esta página.'
     : 'No se activaron los avisos.')
-  const reg = (await navigator.serviceWorker.getRegistration()) || (await navigator.serviceWorker.register('./sw.js'))
-  await navigator.serviceWorker.ready
-  const sub = (await reg.pushManager.getSubscription()) ||
-    (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC) }))
-  await savePush(token, pin, sub)
+  const steps = (async () => {
+    const reg = (await navigator.serviceWorker.getRegistration()) || (await navigator.serviceWorker.register('./sw.js'))
+    await navigator.serviceWorker.ready
+    const sub = (await reg.pushManager.getSubscription()) ||
+      (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC) }))
+    await savePush(token, pin, sub)
+  })()
+  const timeout = new Promise((_, no) => setTimeout(() => no(new Error('No se pudieron activar los avisos. Revisa tu conexión e intenta de nuevo.')), 20000))
+  await Promise.race([steps, timeout])
 }
 
 async function savePush(token, pin, sub) {
