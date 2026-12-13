@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { rpc, store, baseUrl } from './api.js'
+import { rpc, store, baseUrl, notify, pushSupported, enablePush, syncPush } from './api.js'
 
 /* ------------------------------------------------------------------ */
 /* utils                                                               */
@@ -698,6 +698,16 @@ function Dashboard({ me, token, pin, reload }) {
   const unread = (k) => Math.max(0, msgs[k].filter((m) => !m.mine).length - store.seen(`${token}:${k}`))
   const totalUnread = unread('receiver') + unread('santa')
 
+  // While the app is open, a toast when a new message lands
+  const incoming = msgs.receiver.filter((m) => !m.mine).length + msgs.santa.filter((m) => !m.mine).length
+  const lastIncoming = useRef(null)
+  const firstMsgs = useRef(msgs)
+  useEffect(() => {
+    if (msgs === firstMsgs.current) return // not loaded yet
+    if (lastIncoming.current !== null && incoming > lastIncoming.current && tab !== 'chat') showToast('💌 Tienes un mensaje nuevo')
+    lastIncoming.current = incoming
+  }, [msgs, incoming, tab, showToast])
+
   return (
     <div className="page has-nav">
       <div className="dash-head">
@@ -709,6 +719,8 @@ function Dashboard({ me, token, pin, reload }) {
       </div>
 
       {me.revealed && <Revelation me={me} />}
+
+      <NotifyCard token={token} pin={pin} />
 
       {tab === 'amigo' && <MyFriend me={me} goChat={() => setTab('chat')} />}
       {tab === 'deseos' && <MyWishes me={me} token={token} pin={pin} reload={reload} showToast={showToast} />}
@@ -725,6 +737,59 @@ function Dashboard({ me, token, pin, reload }) {
       </nav>
       <Toast msg={toast} />
     </div>
+  )
+}
+
+function NotifyCard({ token, pin }) {
+  const key = `as:push:${token}`
+  const [state, setState] = useState(() => (localStorage.getItem(key) === 'off' ? 'hidden' : 'idle'))
+  const [err, setErr] = useState('')
+
+  useEffect(() => {
+    if (state !== 'idle') return
+    if (!pushSupported()) return
+    syncPush(token, pin).then((ok) => { if (ok) setState('on') }).catch(() => {})
+  }, [token, pin]) // eslint-disable-line
+
+  if (state === 'hidden' || state === 'on') return null
+
+  // iPhone: notifications only work once the app is on the home screen
+  if (!pushSupported() || (isIOS() && !isStandalone())) {
+    if (!isIOS()) return null
+    return (
+      <section className="card notify-card">
+        <div className="notify-row">
+          <span className="notify-ico">🔔</span>
+          <div><b>¿Quieres avisos de mensajes nuevos?</b>
+            <p className="muted small">En iPhone: toca <b>Compartir</b> <span className="ios-share">⬆︎</span> → <b>“Agregar a inicio”</b>, abre la app desde ese ícono y activa los avisos ahí.</p></div>
+          <button className="x" onClick={() => { localStorage.setItem(key, 'off'); setState('hidden') }} aria-label="Cerrar">×</button>
+        </div>
+      </section>
+    )
+  }
+
+  async function turnOn() {
+    setErr(''); setState('busy')
+    try { await enablePush(token, pin); setState('done') } catch (e) { setErr(e.message); setState('idle') }
+  }
+
+  return (
+    <section className="card notify-card">
+      {state === 'done' ? (
+        <div className="notify-row"><span className="notify-ico">✅</span><div><b>Avisos activados</b><p className="muted small">Te avisaremos cuando te escriban.</p></div>
+          <button className="x" onClick={() => setState('on')} aria-label="Cerrar">×</button></div>
+      ) : (
+        <>
+          <div className="notify-row">
+            <span className="notify-ico">🔔</span>
+            <div><b>Avísame cuando me escriban</b><p className="muted small">Recibe un aviso en este celular cuando llegue un mensaje.</p></div>
+            <button className="x" onClick={() => { localStorage.setItem(key, 'off'); setState('hidden') }} aria-label="Cerrar">×</button>
+          </div>
+          <button className="btn primary full" disabled={state === 'busy'} onClick={turnOn}>{state === 'busy' ? 'Activando…' : 'Activar avisos'}</button>
+          <ErrorBox text={err} />
+        </>
+      )}
+    </section>
   )
 }
 
@@ -873,7 +938,8 @@ function Chats({ me, msgs, token, pin, reloadMsgs, unread }) {
     if (!text.trim() || busy) return
     setBusy(true)
     try {
-      await rpc('send_message', { p_token: token, p_pin: pin, p_thread: thread, p_body: text })
+      const r = await rpc('send_message', { p_token: token, p_pin: pin, p_thread: thread, p_body: text })
+      if (r?.ok) notify(token, thread)
       setText('')
       await reloadMsgs()
     } finally { setBusy(false) }

@@ -251,3 +251,10 @@ em { font-style: normal; color: var(--muted); font-weight: 400; }
 .rules-list small { width: 100%; }
 .name-btn.locked { opacity: .5; }
 .name-btn .row-main small { position: static; color: var(--muted); font-weight: 500; font-size: .72rem; }
+
+/* notifications card */
+.notify-card { display: flex; flex-direction: column; gap: 12px; }
+.notify-row { display: flex; gap: 12px; align-items: flex-start; padding-right: 22px; }
+.notify-row p { margin: 2px 0 0; }
+.notify-ico { font-size: 26px; line-height: 1; }
+.notify-card .x { position: absolute; right: 10px; top: 8px; border: 0; background: none; color: var(--muted); font-size: 1.3rem; }

@@ -20,6 +20,57 @@ export async function rpc(fn, args = {}) {
   return data
 }
 
+// ---- push notifications ----
+const VAPID_PUBLIC = 'BIYcGSP5ugSBRzQ0e_ZZJPKIumevjeBSayKrpX1q3hbZqSAF8CgkhK9bwCI0TWd3ROjhSyjdA7shOx2M54I9iM4'
+
+// Tell the other person (via the "notify" edge function) that a message just arrived. Never blocks sending.
+export function notify(token, thread) {
+  fetch(`${SUPABASE_URL}/functions/v1/notify`, {
+    method: 'POST',
+    headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, thread }),
+    keepalive: true,
+  }).catch(() => {})
+}
+
+export const pushSupported = () =>
+  'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
+
+function b64ToBytes(b64) {
+  const s = atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'))
+  return Uint8Array.from(s, (c) => c.charCodeAt(0))
+}
+
+// Ask permission (must run from a tap), subscribe this device and link it to this participant.
+export async function enablePush(token, pin = '') {
+  if (!pushSupported()) throw new Error('Este navegador no permite avisos.')
+  const perm = await Notification.requestPermission()
+  if (perm !== 'granted') throw new Error(perm === 'denied'
+    ? 'Los avisos están bloqueados. Actívalos en los ajustes del navegador para esta página.'
+    : 'No se activaron los avisos.')
+  const reg = (await navigator.serviceWorker.getRegistration()) || (await navigator.serviceWorker.register('./sw.js'))
+  await navigator.serviceWorker.ready
+  const sub = (await reg.pushManager.getSubscription()) ||
+    (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC) }))
+  await savePush(token, pin, sub)
+}
+
+async function savePush(token, pin, sub) {
+  const j = sub.toJSON()
+  const r = await rpc('save_push_subscription', { p_token: token, p_pin: pin, p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth })
+  if (r?.error) throw new Error('No se pudieron activar los avisos.')
+}
+
+// If this device already allowed notifications, make sure it is linked to this participant.
+export async function syncPush(token, pin = '') {
+  if (!pushSupported() || Notification.permission !== 'granted') return false
+  const reg = await navigator.serviceWorker.getRegistration()
+  const sub = await reg?.pushManager.getSubscription()
+  if (!sub) return false
+  await savePush(token, pin, sub).catch(() => {})
+  return true
+}
+
 // ---- local storage helpers ----
 const KEY = 'amigo-secreto:v1'
 function load() {
